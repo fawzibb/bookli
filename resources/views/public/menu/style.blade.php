@@ -42,9 +42,16 @@
     font-size:14px;
 }
 
-.category-nav a:hover{
+.category-nav a[aria-current="location"]{
     background:var(--primary);
     color:#fff;
+}
+
+@media(hover:hover){
+    .category-nav a:hover{
+        background:var(--primary);
+        color:#fff;
+    }
 }
 
 .menu-layout{
@@ -56,6 +63,7 @@
 
 .menu-section{
     margin-bottom:32px;
+    scroll-margin-top:var(--category-scroll-offset, 0px);
 }
 
 .menu-section-title{
@@ -402,14 +410,44 @@ button:active,
     }
 
     .items-grid{
-        grid-template-columns:1fr;
+        gap:10px;
     }
+
+    .item-card,
+    body.theme-luxury .item-card{
+        display:flex;
+        flex-direction:column;
+        min-width:0;
+        padding:10px;
+    }
+
     .item-image{
-    width:100%;
-    height:220px;
-    object-fit:fill;
-    object-position:center;
-}
+        height:clamp(90px, 29vw, 152px);
+        object-fit:cover;
+        margin-bottom:8px;
+    }
+
+    .item-top{
+        flex-direction:column;
+        gap:4px;
+    }
+
+    .item-name,
+    .item-price{
+        font-size:15px;
+        overflow-wrap:anywhere;
+    }
+
+    .item-price{
+        white-space:normal;
+    }
+
+    .item-description{
+        font-size:13px;
+        line-height:1.4;
+        margin-bottom:8px;
+        overflow-wrap:anywhere;
+    }
 
     .category-nav{
         flex-wrap:nowrap;
@@ -537,12 +575,18 @@ button:active,
     }
 
     .item-footer{
-        flex-direction:column;
-        align-items:flex-start;
+        margin-top:auto;
+    }
+
+    .item-tag{
+        display:none;
     }
 
     .item-footer .btn{
         width:100%;
+        min-height:44px;
+        padding:8px;
+        overflow-wrap:anywhere;
     }
 }
 </style>
