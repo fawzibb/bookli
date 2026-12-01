@@ -71,5 +71,21 @@
         <p>This business has no menu items.</p>
     @endforelse
 
-    {{ $items->links() }}
+    @if($items->hasPages())
+        @php($arabic = app()->getLocale() === 'ar')
+        <nav aria-label="{{ $arabic ? 'صفحات الأصناف' : 'Menu item pages' }}"
+             style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;margin:20px 0;">
+            @if($items->previousPageUrl())
+                <a class="btn btn-light" rel="prev" href="{{ $items->previousPageUrl() }}">{{ $arabic ? 'السابق →' : '← Previous' }}</a>
+            @endif
+
+            <span aria-current="page">
+                {{ $arabic ? 'صفحة' : 'Page' }} {{ $items->currentPage() }} / {{ $items->lastPage() }}
+            </span>
+
+            @if($items->nextPageUrl())
+                <a class="btn btn-light" rel="next" href="{{ $items->nextPageUrl() }}">{{ $arabic ? '← التالي' : 'Next →' }}</a>
+            @endif
+        </nav>
+    @endif
 </x-layouts.app>
