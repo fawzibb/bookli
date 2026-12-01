@@ -137,6 +137,27 @@ class PosLicensingService
             'device' => ['id' => $device->uuid, 'name' => $device->name, 'role' => $device->role],
             'business' => ['id' => $business->id, 'name' => $business->name], 'signing_key_id' => $this->signer->keyId()];
     }
+    public function choosePrimary(Business $business, int $deviceId): void
+    {
+        DB::transaction(function () use ($business, $deviceId) {
+            $this->business($business->id);
+            $subscription = $this->subscription($business->id);
+            $this->requireValid($subscription);
+            $selected = PosDevice::where('business_id', $business->id)->whereKey($deviceId)->lockForUpdate()->firstOrFail();
+
+            if ($selected->status !== 'active' || !$selected->token_hash)
+                throw new PosLicenseException('device_not_active', __('pos_prices.inactive_device'), 409);
+            if ($subscription->primary_device_id === $selected->id && $selected->role === 'primary') return;
+
+            PosDevice::where('business_id', $business->id)->where('status', 'active')->where('role', 'primary')
+                ->where('id', '<>', $selected->id)->update(['role' => 'terminal']);
+            $selected->update(['role' => 'primary']);
+            $subscription->primary_device_id = $selected->id;
+            $subscription->license_version++;
+            $subscription->save();
+        }, 3);
+    }
+
     public function revoke(Business $business, PosDevice $device): void
     {
         DB::transaction(function () use ($business, $device) {

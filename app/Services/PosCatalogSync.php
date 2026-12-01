@@ -21,6 +21,32 @@ class PosCatalogSync
             return $action($business);
         },3);
     }
+    public function websiteCatalog(Business $business): array
+    {
+        $catalog = DB::table('pos_catalogs')->where('business_id', $business->id)->first();
+        $items = $business->mode === 'menu'
+            ? MenuItem::with('category')->where('business_id', $business->id)
+                ->where(fn($query) => $query->whereNull('pos_unit_uuid')->orWhere('pos_published', true))
+                ->orderBy('id')->get()
+            : collect();
+
+        return [
+            'currency' => $catalog?->currency ?? 'USD',
+            'catalog_version' => (int) ($catalog?->version ?? 0),
+            'items' => $items->map(fn(MenuItem $item) => [
+                'id' => $item->id,
+                'name' => $item->name,
+                'category' => $item->category?->name ?? '',
+                'description' => $item->description ?? '',
+                'price' => PosOrderSync::amount(PosOrderSync::money($item->price)),
+                'product_uuid' => $item->pos_product_uuid,
+                'unit_uuid' => $item->pos_unit_uuid,
+                'unit_name' => $item->pos_unit_name,
+                'contains_qty' => $item->pos_contains_qty ?? 1,
+            ])->all(),
+        ];
+    }
+
     public function publish(Business $business, array $data): array
     {
         abort_unless($business->mode==='menu',422,'This Bookli account must use menu mode to publish POS products.');
@@ -39,10 +65,18 @@ class PosCatalogSync
             abort_unless(preg_match('/^\d{1,9}(?:\.\d{1,6})?$/D',(string)$entry['available_base']),422,'Availability requires at most six decimal places.');
             $category=Category::firstOrCreate(['business_id'=>$business->id,'name'=>$entry['category'] ?: 'Other'],['is_active'=>true,'sort_order'=>0]);
             $category->update(['is_active'=>true]);
-            $item=MenuItem::firstOrNew(['business_id'=>$business->id,'pos_unit_uuid'=>$entry['unit_uuid']]);
-            if ($item->exists) abort_unless($item->pos_product_uuid===$entry['product_uuid'],409,'A published unit cannot change its product identity.');
+            $item = MenuItem::where('business_id', $business->id)->where('pos_unit_uuid', $entry['unit_uuid'])->first();
+            if ($item) {
+                abort_unless($item->pos_product_uuid === $entry['product_uuid'], 409, 'A published unit cannot change its product identity.');
+                abort_if(isset($entry['website_item_id']) && $item->id != $entry['website_item_id'], 409, 'A POS unit cannot replace a different website item.');
+            } elseif (isset($entry['website_item_id'])) {
+                $item = MenuItem::where('business_id', $business->id)->whereKey($entry['website_item_id'])->firstOrFail();
+                abort_if($item->pos_unit_uuid !== null, 409, 'This website item is already linked to a POS unit.');
+            } else {
+                $item = new MenuItem(['business_id' => $business->id]);
+            }
             $price=PosOrderSync::amount(PosOrderSync::money($entry['price']));
-            $item->forceFill(['pos_unit_uuid'=>$entry['unit_uuid'],'category_id'=>$category->id,'name'=>$entry['name'],'description'=>$entry['description'] ?? '',
+            $item->forceFill(['pos_unit_uuid'=>$entry['unit_uuid'],'category_id'=>$category->id,'name'=>$entry['name'],'description'=>$entry['description'] ?? $item->description ?? '',
                 'price'=>$price,'pos_retail_price'=>$price,'pos_product_uuid'=>$entry['product_uuid'],'pos_unit_name'=>$entry['unit_name'],
                 'pos_contains_qty'=>$entry['contains_qty'],'pos_available_base'=>$entry['available_base'],
                 'pos_published'=>true,'is_available'=>(float)$entry['available_base'] >= (float)$entry['contains_qty']]);$item->save();

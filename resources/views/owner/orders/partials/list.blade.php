@@ -7,7 +7,27 @@
 
                 <p class="page-subtitle" style="margin:0;">
                     {{ $order->customer_name ?? $order->customer->name ?? '-' }}
-                    {{ $order->customer_phone ?? $order->customer->phone ?? '-' }}
+                    @php
+                        $customerPhone = trim($order->customer_phone ?? $order->customer?->phone ?? '');
+                        $dialNumber = strtr($customerPhone, array_combine(
+                            preg_split('//u', '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY),
+                            str_split('01234567890123456789'),
+                        ));
+                        $whatsappNumber = preg_replace('/[\s().-]+/u', '', $dialNumber);
+
+                        if (str_starts_with($whatsappNumber, '00')) {
+                            $whatsappNumber = substr($whatsappNumber, 2);
+                        } elseif (str_starts_with($whatsappNumber, '+')) {
+                            $whatsappNumber = substr($whatsappNumber, 1);
+                        } elseif (preg_match('/^(?:0?[1-9][0-9]{6}|[1-9][0-9]{7})$/D', $whatsappNumber)) {
+                            $whatsappNumber = '961' . ltrim($whatsappNumber, '0');
+                        }
+                    @endphp
+                    @if(preg_match('/^[1-9][0-9]{7,14}$/D', $whatsappNumber))
+                        <a href="https://wa.me/{{ $whatsappNumber }}" target="_blank" rel="noopener noreferrer" dir="ltr" title="WhatsApp" style="text-decoration:underline;">{{ $customerPhone }}</a>
+                    @else
+                        {{ $customerPhone !== '' ? $customerPhone : '-' }}
+                    @endif
                 </p>
             </div>
 

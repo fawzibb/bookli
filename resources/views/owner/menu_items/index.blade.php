@@ -1,7 +1,4 @@
 <x-layouts.app>
-    @php
-    $s3 = Storage::disk('s3');
-@endphp
 <x-slot name="title">Menu Items</x-slot>
 
 <x-slot name="sidebar">
@@ -27,12 +24,64 @@
 <div class="topbar">
     <div>
         <h1 class="page-title">{{ __('messages.menu_items') }}</h1>
-        <p class="page-subtitle">{{ __('messages.menu_items_page_desc') }}</p>
+        @if($isOwner && ($catalog || $managePosProducts))
+            <p id="pos-connection" class="page-subtitle" role="status">{{ __('pos_prices.' . (($posOnline || $creationOnline) ? 'connection_online' : 'connection_offline')) }}</p>
+        @else
+            <p class="page-subtitle">{{ __('messages.menu_items_page_desc') }}</p>
+        @endif
     </div>
 </div>
 
 <div class="grid">
 
+    @if($catalog || $hasPosCatalog)
+        <div class="card">
+            @if($managePosProducts)
+                <h3>{{ __('pos_prices.create_pos_product') }}</h3>
+                @if($errors->has('new_product') || $errors->has('name') || $errors->has('category_id'))
+                    <p role="alert">{{ $errors->first('new_product') ?: ($errors->first('name') ?: $errors->first('category_id')) }}</p>
+                @endif
+                <form method="POST" action="{{ route('owner.pos_prices.create-product') }}">
+                    @csrf
+                    <input type="hidden" name="request_uuid" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                    <div class="form-group">
+                        <label class="label" for="new-pos-name">{{ __('messages.item_name') }}</label>
+                        <input id="new-pos-name" class="input" name="name" maxlength="255" value="{{ old('name') }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="label" for="new-pos-category">{{ __('messages.category') }}</label>
+                        <select id="new-pos-category" class="select" name="category_id">
+                            <option value="">{{ __('pos_prices.other_category') }}</option>
+                            @foreach($categories as $category)
+                                <option value="{{ $category->id }}" @selected(old('category_id') == $category->id)>{{ $category->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="label" for="new-pos-price">{{ __('messages.price') }} ({{ $catalog?->currency ?? 'USD' }})</label>
+                        <input id="new-pos-price" class="input" type="number" min="0" max="99999999" step="0.0001"
+                               name="price" value="{{ old('price') }}" required>
+                    </div>
+                    <button class="btn" type="submit" data-pos-creation-save @disabled(!$creationOnline)>{{ __('messages.create_item') }}</button>
+                </form>
+                @if($creationRequests->isNotEmpty())
+                    <ul>
+                    @foreach($creationRequests as $creation)
+                        <li>{{ $creation->name }} · <span data-pos-creation-status="{{ $creation->request_uuid }}">{{ __('pos_prices.' . (in_array($creation->status, ['queued','delivered'], true) ? 'creation_pending' : 'creation_' . $creation->status)) }}</span></li>
+                    @endforeach
+                    </ul>
+                @endif
+            @endif
+            @if($catalog)
+            <h3>{{ __('pos_prices.heading') }}</h3>
+            @if($isOwner)
+                @if($errors->has('price'))
+                    <p role="alert">{{ $errors->first('price') }}</p>
+                @endif
+            @endif
+            @endif
+        </div>
+    @else
     <div class="card">
         <h3>{{ __('messages.add_item') }}</h3>
 
@@ -74,6 +123,8 @@
         </form>
     </div>
 
+    @endif
+
     <div class="card">
         <h3>{{ __('messages.existing_items') }}</h3>
 
@@ -81,7 +132,34 @@
 
             <div style="border:1px solid #e5e7eb;padding:14px;border-radius:12px;margin-bottom:12px;">
 
-                <form method="POST" action="{{ route('owner.menu_items.update', $item) }}" enctype="multipart/form-data">
+                @if($item->pos_unit_uuid || $catalog)
+                    <strong>{{ $item->name }}</strong>
+                    @if($item->pos_published && $managePosProducts)
+                        @php
+                            $change = $priceChanges[$item->id] ?? null;
+                            $pending = in_array($change?->status, ['queued', 'delivered'], true);
+                        @endphp
+                        <p>{{ __('pos_prices.current_price') }} · {{ $item->pos_retail_price }} {{ $catalog?->currency ?? 'USD' }}</p>
+                        @if($change)
+                            <p role="status">{{ __($pending ? 'pos_prices.pending' : 'pos_prices.' . $change->status) }}
+                               @if($pending) ({{ $change->new_price }} {{ $catalog?->currency ?? 'USD' }}) @endif
+                            </p>
+                        @endif
+                        @unless($pending)
+                        <form method="POST" action="{{ route('owner.pos_prices.request', $item) }}">
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="expected_price" value="{{ $item->pos_retail_price }}">
+                            <label class="label" for="pos-price-{{ $item->id }}">{{ __('pos_prices.new_price') }}</label>
+                            <input class="input" type="number" id="pos-price-{{ $item->id }}" name="price"
+                                   min="0" max="99999999" step="0.0001" value="{{ $item->pos_retail_price }}" required>
+                            <button class="btn" type="submit" data-pos-price-save @disabled(!$posOnline)>{{ __('messages.update') }}</button>
+                        </form>
+                        @endunless
+                    @endif
+                @else
+                <form id="edit-item-{{ $item->id }}" data-menu-item-edit method="POST"
+                      action="{{ route('owner.menu_items.update', $item) }}" enctype="multipart/form-data">
                     @csrf
                     @method('PATCH')
 
@@ -106,13 +184,11 @@
                     <div class="form-group">
                         <textarea class="textarea" name="description">{{ $item->description }}</textarea>
                     </div>
-                    @if($item->image)
-                        <div style="margin-bottom:10px;">
-                            <img src="{{ Storage::disk('s3')->url($item->image) }}"
-                                alt="{{ $item->name }}"
-                                style="width:120px;height:90px;object-fit:cover;border-radius:10px;">
-                        </div>
-                    @endif
+                    <div data-menu-item-preview @if(!$item->image) hidden @endif style="margin-bottom:10px;">
+                        <img @if($item->image) src="{{ Storage::disk('s3')->url($item->image) }}" @endif
+                             alt="{{ $item->name }}"
+                             style="width:120px;height:90px;object-fit:cover;border-radius:10px;">
+                    </div>
 
                     <div class="form-group">
                         <label class="label">Change Image</label>
@@ -124,9 +200,11 @@
                         {{ __('messages.available') }}
                     </label>
 
-                    <div class="actions" style="margin-top:10px;">
-                        <button class="btn" type="submit">{{ __('messages.update') }}</button>
                 </form>
+                <div class="actions" style="margin-top:10px;">
+                    <button class="btn" type="submit" form="edit-item-{{ $item->id }}" data-menu-item-save>
+                        {{ __('messages.update') }}
+                    </button>
 
                 <form method="POST"
                       action="{{ route('owner.menu_items.destroy', $item) }}"
@@ -138,7 +216,9 @@
                         {{ __('messages.delete') }}
                     </button>
                 </form>
-                    </div>
+                    <span id="edit-item-status-{{ $item->id }}" role="status"></span>
+                </div>
+                @endif
 
             </div>
 
@@ -149,5 +229,89 @@
     </div>
 
 </div>
+
+@if($isOwner && ($catalog || $managePosProducts))
+<script>
+    (() => {
+        const label = document.getElementById('pos-connection');
+        const saves = document.querySelectorAll('[data-pos-price-save]');
+        const creationSave = document.querySelector('[data-pos-creation-save]');
+        const creationStatuses = document.querySelectorAll('[data-pos-creation-status]');
+        const endpoint = @json(route('owner.pos_prices.status'));
+        const onlineText = @json(__('pos_prices.connection_online'));
+        const offlineText = @json(__('pos_prices.connection_offline'));
+
+        async function refreshPosConnection() {
+            let online = false;
+            let creationOnline = false;
+            try {
+                const response = await fetch(endpoint, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+                if (response.ok) {
+                    const state = await response.json();
+                    online = state.online === true;
+                    creationOnline = state.creation_online === true;
+                    creationStatuses.forEach(element => {
+                        const status = state.creation_statuses?.[element.dataset.posCreationStatus];
+                        if (typeof status === 'string' && status !== element.textContent) element.textContent = status;
+                    });
+                }
+            } catch {
+                // The server still validates the connection when the form is submitted.
+            }
+            const connectionText = online || creationOnline ? onlineText : offlineText;
+            if (label.textContent.trim() !== connectionText) label.textContent = connectionText;
+            if (creationSave) creationSave.disabled = !creationOnline;
+            saves.forEach(button => { button.disabled = !online; });
+        }
+
+        window.setInterval(refreshPosConnection, 10000);
+    })();
+</script>
+@endif
+
+<script>
+    document.querySelectorAll('[data-menu-item-edit]').forEach(form => {
+        const button = document.querySelector(`[data-menu-item-save][form="${form.id}"]`);
+        const status = document.getElementById(form.id.replace('edit-item-', 'edit-item-status-'));
+        const preview = form.querySelector('[data-menu-item-preview]');
+        const image = form.elements.namedItem('image');
+        const failure = @json(__('messages.item_save_failed'));
+
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (button.disabled) return;
+
+            const data = new FormData(form);
+            const submittedImage = image.files[0];
+            button.disabled = true;
+            status.textContent = '';
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body: data,
+                });
+                const result = await response.json();
+                if (!response.ok) {
+                    status.textContent = response.status === 422 ? (result.message || failure) : failure;
+                    return;
+                }
+
+                if (result.image_url) {
+                    const thumbnail = preview.querySelector('img');
+                    thumbnail.src = result.image_url;
+                    thumbnail.alt = data.get('name');
+                    preview.hidden = false;
+                    if (image.files[0] === submittedImage) image.value = '';
+                }
+                status.textContent = result.message || failure;
+            } catch {
+                status.textContent = failure;
+            } finally {
+                button.disabled = false;
+            }
+        });
+    });
+</script>
 
 </x-layouts.app>

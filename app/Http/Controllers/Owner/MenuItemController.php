@@ -5,15 +5,20 @@ namespace App\Http\Controllers\Owner;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\MenuItem;
+use App\Models\PosDevice;
+use App\Models\PosSubscription;
+use App\Services\{PosCatalogCreations, PosPriceChanges};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Intervention\Image\Laravel\Facades\Image;
 
 class MenuItemController extends Controller
 {
-    public function index()
+    public function index(PosPriceChanges $prices, PosCatalogCreations $creations)
     {
         $businessId = Auth::guard('business')->user()->business_id;
 
@@ -27,13 +32,87 @@ class MenuItemController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        return view('owner.menu_items.index', compact('categories', 'items'));
+        $catalog = DB::table('pos_catalogs')->where('business_id', $businessId)->first();
+        $isOwner = (bool) Auth::guard('business')->user()->is_owner;
+        $priceChanges = $isOwner ? $prices->recent($businessId) : [];
+        $posOnline = $isOwner && $prices->online($businessId);
+
+        $primaryDeviceName = null;
+        if ($catalog && $isOwner) {
+            $primaryId = PosSubscription::where('business_id', $businessId)->value('primary_device_id');
+            if ($primaryId) {
+                $primaryDeviceName = PosDevice::where('business_id', $businessId)->whereKey($primaryId)
+                    ->where('role', 'primary')->where('status', 'active')->value('name');
+            }
+        }
+        $posSubscription = PosSubscription::where('business_id', $businessId)->first();
+        $hasPosCatalog = Auth::guard('business')->user()->business?->mode === 'menu'
+            && ($catalog || $posSubscription?->is_valid);
+        $managePosProducts = $isOwner && $hasPosCatalog;
+        $creationCurrency = $managePosProducts ? $creations->connectedCurrency($businessId) : null;
+        $creationOnline = $creationCurrency !== null && $creationCurrency === ($catalog?->currency ?? 'USD');
+        $creationRequests = $managePosProducts ? $creations->recent($businessId) : collect();
+
+        return view('owner.menu_items.index', compact('categories', 'items', 'catalog', 'isOwner', 'posOnline',
+            'priceChanges', 'primaryDeviceName', 'hasPosCatalog', 'managePosProducts', 'creationOnline', 'creationRequests'));
+    }
+
+    public function priceStatus(PosPriceChanges $prices, PosCatalogCreations $creations)
+    {
+        $businessId = Auth::guard('business')->user()->business_id;
+        $currency = DB::table('pos_catalogs')->where('business_id', $businessId)->value('currency') ?? 'USD';
+        return response()->json([
+            'online' => $prices->online($businessId),
+            'creation_online' => $creations->connectedCurrency($businessId) === $currency,
+            'creation_statuses' => $creations->recent($businessId)->mapWithKeys(fn ($creation) => [
+                $creation->request_uuid => __('pos_prices.' . (in_array($creation->status, ['queued', 'delivered'], true)
+                    ? 'creation_pending' : 'creation_' . $creation->status)),
+            ]),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    public function createPosProduct(Request $request, PosCatalogCreations $creations)
+    {
+        $data = $request->validate([
+            'request_uuid' => 'required|uuid',
+            'name' => 'required|string|max:255',
+            'category_id' => 'nullable|integer|min:1',
+            'price' => ['required', 'regex:/^\d{1,8}(?:\.\d{1,4})?$/D'],
+        ]);
+        try {
+            $creations->request(Auth::guard('business')->user(), $data);
+        } catch (HttpExceptionInterface $error) {
+            if ($request->expectsJson() || !in_array($error->getStatusCode(), [409, 422], true)) throw $error;
+            return back()->withErrors(['new_product' => $error->getMessage()])->withInput();
+        }
+        if ($request->expectsJson()) return response()->json(['status' => 'accepted'], 202);
+        return back();
+    }
+
+    public function requestPrice(Request $request, MenuItem $menuItem, PosPriceChanges $prices)
+    {
+        $owner = Auth::guard('business')->user();
+        abort_unless($menuItem->business_id == $owner->business_id, 404);
+        $rules = ['required', 'regex:/^\d{1,8}(?:\.\d{1,4})?$/D'];
+        $data = $request->validate(['expected_price' => $rules, 'price' => $rules]);
+
+        try {
+            $prices->request($owner, $menuItem, $data['expected_price'], $data['price']);
+        } catch (HttpExceptionInterface $error) {
+            if ($request->expectsJson() || $error->getStatusCode() !== 409) throw $error;
+            return back()->withErrors(['price' => $error->getMessage()]);
+        }
+
+        if ($request->expectsJson()) return response()->json(['status' => 'accepted'], 202);
+        return back();
     }
 
     public function store(Request $request)
     {
         $businessId = Auth::guard('business')->user()->business_id;
-        abort_if(\DB::table('pos_catalogs')->where('business_id',$businessId)->exists(),403,'Manage published products and units from the POS.');
+        $subscription = PosSubscription::where('business_id', $businessId)->first();
+        abort_if(\DB::table('pos_catalogs')->where('business_id',$businessId)->exists() || $subscription?->is_valid,
+            403, __('pos_prices.create_pos_product'));
 
         $request->validate([
             'category_id' => ['required', \Illuminate\Validation\Rule::exists('categories','id')->where('business_id',$businessId)],
@@ -94,7 +173,14 @@ class MenuItemController extends Controller
 
         $menuItem->update($data);
 
-        return back()->with('success', 'Menu item updated successfully.');
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => __('messages.item_saved'),
+                'image_url' => isset($data['image']) ? Storage::disk('s3')->url($data['image']) : null,
+            ]);
+        }
+
+        return back()->with('success', __('messages.item_saved'));
     }
 
     public function destroy(MenuItem $menuItem)

@@ -214,4 +214,81 @@ class PosOnlineSyncTest extends TestCase
         $this->withToken($this->shop['token'])->postJson('/api/pos/sync/commands',$cancel)->assertOk()->assertJsonPath('status','cancelled');
         $this->withToken($this->shop['token'])->postJson('/api/pos/sync/commands',$cancel)->assertOk()->assertJsonPath('status','cancelled');
     }
+
+    public function test_owner_price_change_requires_live_primary_and_keeps_existing_order_prices(): void
+    {
+        $this->publish()->assertOk();
+        $oldOrder = $this->place();
+        $item = MenuItem::where('pos_unit_uuid', $this->unit['unit_uuid'])->firstOrFail();
+        $this->actingAs($this->shop['u'], 'business');
+        $update = "/owner/menu-items/pos-prices/{$item->id}";
+        $data = ['expected_price' => '20.0000', 'price' => '25.2500'];
+
+        $this->patchJson($update, $data)->assertStatus(409);
+        $this->assertDatabaseCount('pos_price_changes', 0);
+        $this->withToken($this->shop['token'])->postJson('/api/pos/sync/prices/poll')->assertOk()->assertJsonPath('change', null);
+        $this->getJson('/owner/menu-items/pos-prices/status')->assertOk()->assertJsonPath('online', true);
+        $this->patchJson($update, $data)->assertStatus(202);
+        $this->patchJson($update, $data)->assertStatus(409);
+        $this->assertSame('20.0000', $item->fresh()->pos_retail_price);
+
+        $path = '/api/pos/sync/prices/poll';
+        $queued = $this->withToken($this->shop['token'])->postJson($path)->assertOk()->json('change');
+        $this->postJson($path)->assertOk()->assertJsonPath('change.command_uuid', $queued['command_uuid']);
+        $confirm = ['command_uuid' => $queued['command_uuid'], 'outcome' => 'applied'];
+        $this->postJson('/api/pos/sync/prices/acknowledge', $confirm)->assertOk()->assertJsonPath('status', 'applied');
+        $this->postJson('/api/pos/sync/prices/acknowledge', $confirm)->assertOk()->assertJsonPath('status', 'applied');
+        $this->assertSame('25.2500', $item->fresh()->pos_retail_price);
+        $this->assertSame('20.0000', (string) $oldOrder->items->first()->pos_exact_price);
+        $this->assertSame('25.2500', (string) $this->place()->items->first()->pos_exact_price);
+    }
+
+    public function test_expired_undelivered_price_cannot_apply_and_pos_conflict_keeps_website_price(): void
+    {
+        $this->publish()->assertOk();
+        $item = MenuItem::where('pos_unit_uuid', $this->unit['unit_uuid'])->firstOrFail();
+        $this->actingAs($this->shop['u'], 'business');
+        $this->withToken($this->shop['token'])->postJson('/api/pos/sync/prices/poll')->assertOk();
+        $update = "/owner/menu-items/pos-prices/{$item->id}";
+        $data = ['expected_price' => '20.0000', 'price' => '22.0000'];
+        $this->patchJson($update, $data)->assertStatus(202);
+        $this->travel(46)->seconds();
+        $this->getJson('/owner/menu-items/pos-prices/status')->assertOk()->assertJsonPath('online', false);
+        $this->patchJson($update, $data)->assertStatus(409);
+        $this->postJson('/api/pos/sync/prices/poll')->assertOk()->assertJsonPath('change', null);
+        $this->assertDatabaseHas('pos_price_changes', ['status' => 'expired']);
+        $this->patchJson($update, $data)->assertStatus(202);
+        $change = $this->postJson('/api/pos/sync/prices/poll')->assertOk()->json('change');
+        $this->postJson('/api/pos/sync/prices/acknowledge', ['command_uuid' => $change['command_uuid'], 'outcome' => 'conflict'])
+            ->assertOk()->assertJsonPath('status', 'conflict');
+        $this->assertSame('20.0000', $item->fresh()->pos_retail_price);
+    }
+
+    public function test_owner_can_create_a_pos_product_from_an_empty_website_once(): void
+    {
+        $this->actingAs($this->shop['u'], 'business');
+        $url = '/owner/menu-items/pos-prices/products';
+        $poll = '/api/pos/sync/catalog/creations/poll';
+        $payload = ['request_uuid' => (string) Str::uuid(), 'name' => 'Halloumi', 'price' => '15.25'];
+
+        $this->postJson($url, $payload)->assertStatus(409);
+        $this->assertDatabaseCount('menu_items', 0);
+        $this->withToken($this->shop['token'])->postJson($poll, ['currency' => 'USD'])
+            ->assertOk()->assertJsonPath('creation', null);
+        $this->postJson($url, $payload)->assertStatus(202);
+        $this->postJson($url, $payload)->assertStatus(202);
+        $this->assertDatabaseCount('pos_catalog_creations', 1);
+        $this->assertDatabaseCount('menu_items', 0);
+
+        $command = $this->postJson($poll, ['currency' => 'USD'])->assertOk()
+            ->assertJsonPath('creation.name', 'Halloumi')->json('creation');
+        $confirm = ['request_uuid' => $command['request_uuid'], 'outcome' => 'applied'];
+        $this->postJson('/api/pos/sync/catalog/creations/acknowledge', $confirm)->assertOk()->assertJsonPath('status', 'applied');
+        $this->postJson('/api/pos/sync/catalog/creations/acknowledge', $confirm)->assertOk()->assertJsonPath('status', 'applied');
+        $item = MenuItem::where('business_id', $this->shop['b']->id)->firstOrFail();
+        $this->assertSame('15.2500', $item->pos_retail_price);
+        $this->assertFalse((bool) $item->is_available);
+        $this->assertSame($command['unit_uuid'], $item->pos_unit_uuid);
+        $this->assertDatabaseCount('menu_items', 1);
+    }
 }

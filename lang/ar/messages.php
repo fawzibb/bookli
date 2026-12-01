@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'item_saved' => 'تم الحفظ',
+    'item_save_failed' => 'تعذّر حفظ الصنف. حاول مرة تانية.',
 'dashboard' => 'لوحة التحكم',
 'owner_dashboard' => 'لوحة تحكم المالك',
 'welcome_back' => 'مرحبًا ',

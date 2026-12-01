@@ -13,12 +13,20 @@ Route::middleware(['auth:business', \App\Http\Middleware\PosOwner::class])->pref
     Route::post('/devices/{device}/revoke', [\App\Http\Controllers\Owner\PosSubscriptionController::class, 'revoke'])->name('revoke');
 });
 Route::middleware(['auth:business', \App\Http\Middleware\PosOwner::class])->get('/owner/reports',[\App\Http\Controllers\Owner\PosReportsController::class,'index'])->name('owner.reports.index');
+Route::middleware(['auth:business', 'business.subscription', \App\Http\Middleware\PosOwner::class])
+    ->prefix('owner/menu-items/pos-prices')->name('owner.pos_prices.')->group(function () {
+        $controller = \App\Http\Controllers\Owner\MenuItemController::class;
+        Route::get('/status', [$controller, 'priceStatus'])->name('status');
+        Route::post('/products', [$controller, 'createPosProduct'])->name('create-product');
+        Route::patch('/{menuItem}', [$controller, 'requestPrice'])->name('request');
+    });
 Route::middleware('auth:admin')->prefix('admin/pos')->name('admin.pos.')->group(function () {
     $controller = \App\Http\Controllers\Admin\PosLicensingController::class;
     Route::get('/', [$controller, 'index'])->name('index');
     Route::patch('/{business}', [$controller, 'configure'])->name('configure');
     Route::post('/{business}/codes', [$controller, 'code'])->name('code');
     Route::post('/{business}/codes/{code}/disable', [$controller, 'disable'])->name('disable');
+    Route::patch('/{business}/primary-device', [$controller, 'choosePrimary'])->name('choose-primary');
     Route::post('/{business}/devices/{device}/revoke', [$controller, 'revoke'])->name('revoke');
 });
 use App\Http\Controllers\Auth\BusinessAuthController;

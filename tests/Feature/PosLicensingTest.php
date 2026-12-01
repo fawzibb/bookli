@@ -201,4 +201,23 @@ class PosLicensingTest extends TestCase
         DB::table('subscriptions')->insert(['business_id' => $this->owner->business_id, 'status' => 'expired']);
         $this->actingAs($this->owner, 'business')->get('/owner/subscription')->assertOk()->assertSee('POS subscription (separate)');
     }
+
+    public function test_admin_can_choose_an_active_primary_and_only_that_device_can_sync(): void
+    {
+        $this->renew();
+        $this->service->configure($this->owner->business, 2, false);
+        $original = $this->activate();
+        $alternate = $this->activate('terminal');
+        $alternateId = PosDevice::where('uuid', $alternate['device']['id'])->value('id');
+        $url = '/admin/pos/'.$this->owner->business_id.'/primary-device';
+
+        $this->actingAs($this->owner, 'business')->patchJson($url, ['device_id' => $alternateId])->assertUnauthorized();
+        $admin = \App\Models\Admin::create(['name' => 'Admin', 'username' => 'primary-test', 'password' => Hash::make('test')]);
+        $this->actingAs($admin, 'admin')->patch($url, ['device_id' => $alternateId])->assertRedirect();
+        $this->assertSame($alternateId, PosSubscription::where('business_id', $this->owner->business_id)->value('primary_device_id'));
+        $this->assertDatabaseHas('pos_devices', ['uuid' => $original['device']['id'], 'role' => 'terminal']);
+        $this->withToken($original['device_token'])->postJson('/api/pos/sync/prices/poll')->assertStatus(409);
+        $this->withToken($alternate['device_token'])->getJson('/api/pos/license')->assertOk()->assertJsonPath('device.role', 'primary');
+        $this->postJson('/api/pos/sync/prices/poll')->assertOk();
+    }
 }

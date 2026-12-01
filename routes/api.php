@@ -5,7 +5,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('pos/sync')->withoutMiddleware('throttle:api')->middleware([\App\Http\Middleware\PosTransport::class,\App\Http\Middleware\PosDeviceAuth::class,'throttle:pos-sync'])->group(function() {
     $controller=\App\Http\Controllers\Api\PosSyncController::class;
+    Route::post('/catalog/creations/poll', [$controller, 'pollCatalogCreations']);
+    Route::post('/catalog/creations/acknowledge', [$controller, 'confirmCatalogCreation']);
+    Route::get('/catalog/bootstrap', [$controller, 'websiteCatalog']);
     Route::post('/catalog',[$controller,'catalog']); Route::post('/image',[$controller,'image']);
+    Route::post('/prices/poll', [$controller, 'pollPrices']);
+    Route::post('/prices/acknowledge', [$controller, 'confirmPrice']);
     Route::get('/orders',[$controller,'feed']); Route::post('/commands',[$controller,'command']);
     $reports=\App\Http\Controllers\Api\PosReportsController::class;
     Route::post('/reports/begin',[$reports,'begin']); Route::post('/reports/chunk',[$reports,'chunk']); Route::post('/reports/complete',[$reports,'complete']); Route::post('/reports/heartbeat',[$reports,'heartbeat']);

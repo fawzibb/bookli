@@ -19,11 +19,31 @@
 @foreach($businesses as $business)
 @php($subscription = $subscriptions->get($business->id))
 @php($businessDevices = $devices->get($business->id, collect()))
+@php($activeDevices = $businessDevices->where('status', 'active'))
+@php($primary = $activeDevices->firstWhere('id', $subscription?->primary_device_id))
 <section class="card" style="margin-top:20px">
 <h2>{{ $business->name }}</h2>
 <p>POS: <strong>{{ $subscription?->status === 'suspended' ? 'Suspended' : ($subscription?->is_valid ? 'Active' : 'Inactive / expired') }}</strong>
  · Ends: {{ $subscription?->ends_at?->timezone(config('pos.timezone'))->format('Y-m-d H:i') ?? 'Not activated' }}
  · Active devices: {{ $businessDevices->where('status', 'active')->count() }}</p>
+<p><strong>{{ __('pos_prices.primary_device') }}</strong> · {{ $primary?->name ?? __('pos_prices.no_primary') }}</p>
+@if($subscription?->is_valid && $activeDevices->isNotEmpty())
+<form method="POST" action="{{ route('admin.pos.choose-primary', $business) }}" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:10px;">
+    @csrf @method('PATCH')
+    <label for="primary-device-{{ $business->id }}">{{ __('pos_prices.choose_primary') }}
+        <select id="primary-device-{{ $business->id }}" class="select" name="device_id" required>
+            <option value="">{{ __('pos_prices.select_device') }}</option>
+            @foreach($activeDevices as $choice)
+                <option value="{{ $choice->id }}" @selected($choice->id === $subscription->primary_device_id)>
+                    {{ $choice->name }} · #{{ $choice->id }}@if($choice->last_verified_at) · {{ $choice->last_verified_at->timezone(config('pos.timezone'))->format('Y-m-d H:i') }}@endif
+                </option>
+            @endforeach
+        </select>
+    </label>
+    <button type="submit" class="btn">{{ __('pos_prices.save_primary') }}</button>
+</form>
+@endif
+<p class="page-subtitle">{{ __('pos_prices.replacement_hint') }}</p>
 <form method="POST" action="{{ route('admin.pos.configure', $business) }}" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
 @csrf @method('PATCH')
 <label>Device limit <input name="device_limit" type="number" min="1" max="100" required value="{{ $subscription?->device_limit ?? 1 }}" style="width:90px"></label>

@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'item_saved' => 'Saved',
+    'item_save_failed' => 'Could not save the item. Please try again.',
 'dashboard' => 'Dashboard',
 'owner_dashboard' => 'Owner Dashboard',
 'welcome_back' => 'Welcome',
