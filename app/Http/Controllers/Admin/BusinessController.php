@@ -4,19 +4,67 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Business;
+use App\Models\BusinessUser;
 use App\Models\Subscription;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class BusinessController extends Controller
 {
     public function index()
     {
         $businesses = Business::with('subscription')
+            ->withExists(['users as has_owner' => fn ($query) => $query->where('is_owner', true)])
             ->orderByDesc('id')
             ->get();
 
         return view('admin.businesses.index', compact('businesses'));
+    }
+
+    public function ownerPassword(Business $business)
+    {
+        $owners = $business->users()->where('is_owner', true)->orderBy('id')->get();
+
+        return view('admin.businesses.owner-password', compact('business', 'owners'));
+    }
+
+    public function resetOwnerPassword(Request $request, Business $business, BusinessUser $owner)
+    {
+        abort_unless((int) $owner->business_id === (int) $business->id && $owner->is_owner, 404);
+        $data = $request->validate([
+            'password' => ['required', 'string', 'confirmed', 'min:8', 'max:72', function ($attribute, $value, $fail) {
+                if (is_string($value) && strlen($value) > 72) {
+                    $fail('The password may not exceed 72 bytes.');
+                }
+            }],
+        ]);
+
+        $owner->password = Hash::make($data['password']);
+        $owner->setRememberToken(Str::random(60));
+        $owner->save();
+
+        Log::info('Administrator reset a business owner password', [
+            'admin_id' => $request->user('admin')->id,
+            'business_id' => $business->id,
+            'owner_id' => $owner->id,
+        ]);
+
+        return redirect()->route('admin.businesses.owner-password', $business)
+            ->with('success', 'Owner password updated.');
+    }
+
+    public function menuItems(Business $business)
+    {
+        abort_unless($business->mode === 'menu', 404);
+        $items = $business->menuItems()->with('category')->latest('id')->paginate(20);
+        $categories = $business->categories()->orderBy('sort_order')->get();
+        $currency = DB::table('pos_catalogs')->where('business_id', $business->id)->value('currency')
+            ?? $business->settings?->currency ?? '$';
+
+        return view('admin.businesses.menu-items', compact('business', 'items', 'categories', 'currency'));
     }
 
     public function toggle(Business $business)

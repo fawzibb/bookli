@@ -218,6 +218,10 @@ Route::middleware('auth:admin')->group(function () {
     Route::post('/settings', [SettingController::class, 'update'])
         ->name('admin.settings.update');
     Route::get('/admin/businesses', [AdminBusinessController::class, 'index'])->name('admin.businesses.index');
+    Route::get('/admin/businesses/{business}/owner-password', [AdminBusinessController::class, 'ownerPassword'])->name('admin.businesses.owner-password');
+    Route::patch('/admin/businesses/{business}/owner-password/{owner}', [AdminBusinessController::class, 'resetOwnerPassword'])->name('admin.businesses.reset-owner-password');
+    Route::get('/admin/businesses/{business}/menu-items', [AdminBusinessController::class, 'menuItems'])->name('admin.businesses.menu-items');
+    Route::patch('/admin/businesses/{business}/menu-items/{menuItem}', [MenuItemController::class, 'updateAsAdmin'])->name('admin.businesses.menu-items.update');
     Route::patch('/admin/businesses/{business}/toggle', [AdminBusinessController::class, 'toggle'])->name('admin.businesses.toggle');
     Route::post('/admin/businesses/{business}/extend', [AdminBusinessController::class, 'extend'])->name('admin.businesses.extend');
 });

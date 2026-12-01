@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Owner;
 
 use App\Http\Controllers\Controller;
+use App\Models\Business;
 use App\Models\Category;
 use App\Models\MenuItem;
 use App\Models\PosDevice;
@@ -144,15 +145,28 @@ class MenuItemController extends Controller
     public function update(Request $request, MenuItem $menuItem)
     {
         $businessId = Auth::guard('business')->user()->business_id;
-        abort_if($menuItem->business_id !== $businessId, 403);
+
+        return $this->updateForBusiness($request, $menuItem, $businessId);
+    }
+
+    public function updateAsAdmin(Request $request, Business $business, MenuItem $menuItem)
+    {
+        abort_unless($business->mode === 'menu' && (int) $menuItem->business_id === (int) $business->id, 404);
+
+        return $this->updateForBusiness($request, $menuItem, $business->id);
+    }
+
+    private function updateForBusiness(Request $request, MenuItem $menuItem, int $businessId)
+    {
+        abort_if((int) $menuItem->business_id !== $businessId, 403);
         abort_if($menuItem->pos_unit_uuid,403,'Manage this product and its publication from the POS.');
 
         $request->validate([
-            'category_id' => ['required', \Illuminate\Validation\Rule::exists('categories','id')->where('business_id',$businessId)],
-            'name' => ['required', 'max:255'],
+            'category_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('categories','id')->where('business_id',$businessId)],
+            'name' => ['required', 'string', 'max:255'],
             'price' => ['required', 'numeric', 'min:0'],
-            'description' => ['nullable'],
-            'image' => ['nullable', 'image', 'max:4096'],
+            'description' => ['nullable', 'string'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
         ]);
 
         $data = [
@@ -163,15 +177,15 @@ class MenuItemController extends Controller
             'is_available' => $request->has('is_available'),
         ];
 
+        $previousImage = $menuItem->image;
         if ($request->hasFile('image')) {
-            if ($menuItem->image) {
-                Storage::disk('s3')->delete($menuItem->image);
-            }
-
             $data['image'] = $this->uploadMenuItemImage($request->file('image'), $businessId);
         }
 
         $menuItem->update($data);
+        if (isset($data['image']) && $previousImage) {
+            Storage::disk('s3')->delete($previousImage);
+        }
 
         if ($request->expectsJson()) {
             return response()->json([

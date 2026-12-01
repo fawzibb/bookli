@@ -75,8 +75,14 @@
                     </td>
 
                     <td>
-                       <td>
     <div class="actions" style="display:flex;flex-direction:column;gap:8px;min-width:180px;">
+
+        @if($business->mode === 'menu')
+            <a class="btn btn-light" href="{{ route('admin.businesses.menu-items', $business) }}">Manage menu items</a>
+        @endif
+        @if($business->has_owner)
+            <a class="btn btn-light" href="{{ route('admin.businesses.owner-password', $business) }}">Reset owner password</a>
+        @endif
 
         <form method="POST" action="{{ route('admin.businesses.toggle', $business) }}">
             @csrf
@@ -111,7 +117,6 @@
         </form>
 
     </div>
-</td>
                     </td>
                 </tr>
             @endforeach
