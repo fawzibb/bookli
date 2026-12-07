@@ -52,6 +52,7 @@ use App\Http\Controllers\Owner\BusinessSettingController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Owner\ServiceGroupController;
 use App\Http\Controllers\Admin\MenuImportController;
+use App\Http\Controllers\Admin\PdfPreviewController;
 use Illuminate\Http\Request;
 Route::post('/owner/notifications/read', function () {
 
@@ -183,7 +184,25 @@ Route::middleware(['auth:business', 'business.subscription'])->prefix('owner')->
 Route::get('/admin/login', [AdminAuthController::class, 'showLogin'])->name('admin.login');
 Route::post('/admin/login', [AdminAuthController::class, 'login']);
 
+Route::get('/pdf-preview/{id}', [PdfPreviewController::class, 'show'])->whereUuid('id');
+Route::get('/pdf-preview/{id}/view', [PdfPreviewController::class, 'show'])->whereUuid('id');
+Route::get('/p/{id}', [PdfPreviewController::class, 'show'])
+    ->whereUuid('id')->name('pdf-preview.show');
+Route::get('/pdf-preview/{id}/file', [PdfPreviewController::class, 'file'])->whereUuid('id');
+Route::get('/p/{id}/file', [PdfPreviewController::class, 'file'])
+    ->whereUuid('id')->name('pdf-preview.file');
+Route::get('/p/{id}/data', [PdfPreviewController::class, 'data'])
+    ->whereUuid('id')->name('pdf-preview.data');
+
 Route::middleware('auth:admin')->group(function () {
+    Route::get('/admin/pdf-previews', [PdfPreviewController::class, 'index'])->name('admin.pdf-previews.index');
+    Route::post('/admin/pdf-previews', [PdfPreviewController::class, 'store'])->name('admin.pdf-previews.store');
+    Route::patch('/admin/pdf-previews/{id}', [PdfPreviewController::class, 'update'])
+        ->whereUuid('id')->name('admin.pdf-previews.update');
+    Route::patch('/admin/pdf-previews/{id}/file', [PdfPreviewController::class, 'replace'])
+        ->whereUuid('id')->name('admin.pdf-previews.replace');
+    Route::delete('/admin/pdf-previews/{id}', [PdfPreviewController::class, 'destroy'])
+        ->whereUuid('id')->name('admin.pdf-previews.destroy');
     Route::get('/admin', [AdminAuthController::class, 'dashboard'])->name('admin.dashboard');
     Route::post('/admin/logout', [AdminAuthController::class, 'logout'])->name('admin.logout');
     Route::get('/admin/business-types', [BusinessTypeController::class, 'index'])->name('admin.business-types.index');
