@@ -3,6 +3,7 @@
 return [
     'item_saved' => 'Saved',
     'item_save_failed' => 'Could not save the item. Please try again.',
+    'item_image_prepare_failed' => 'Could not compress the image. Try another JPG, PNG, or WebP image.',
 'dashboard' => 'Dashboard',
 'owner_dashboard' => 'Owner Dashboard',
 'welcome_back' => 'Welcome',

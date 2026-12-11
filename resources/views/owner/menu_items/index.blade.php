@@ -85,7 +85,7 @@
     <div class="card">
         <h3>{{ __('messages.add_item') }}</h3>
 
-        <form method="POST" action="{{ route('owner.menu_items.store') }}" enctype="multipart/form-data">
+        <form data-menu-item-create method="POST" action="{{ route('owner.menu_items.store') }}" enctype="multipart/form-data">
             @csrf
 
             <div class="form-group">
@@ -120,6 +120,7 @@
             </div>
 
             <button class="btn" type="submit">{{ __('messages.create_item') }}</button>
+            <p data-image-upload-status role="status">{{ $errors->first('image') }}</p>
         </form>
     </div>
 
@@ -270,6 +271,64 @@
 @endif
 
 <script>
+    // Keep the upload within PHP's 2 MiB limit before it reaches Laravel.
+    const imageUploadLimit = 2 * 1024 * 1024;
+    const imageUploadError = @json(__('messages.item_image_prepare_failed'));
+
+    async function prepareMenuItemImage(file) {
+        if (!file || file.size <= imageUploadLimit) return file;
+
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement('canvas');
+        try {
+            const scale = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height));
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.8));
+            if (!blob || blob.type !== 'image/webp' || blob.size > imageUploadLimit) {
+                throw new Error(imageUploadError);
+            }
+            const name = file.name.replace(/\.[^.]+$/, '');
+            return new File([blob], name + '.webp', { type: blob.type });
+        } finally {
+            bitmap.close();
+        }
+    }
+
+    const createForm = document.querySelector('[data-menu-item-create]');
+    if (createForm) {
+        const image = createForm.elements.namedItem('image');
+        const button = createForm.querySelector('button[type="submit"]');
+        const status = createForm.querySelector('[data-image-upload-status]');
+
+        createForm.addEventListener('submit', async event => {
+            if (button.disabled) {
+                event.preventDefault();
+                return;
+            }
+            const file = image.files[0];
+            if (!file || file.size <= imageUploadLimit) return;
+
+            event.preventDefault();
+            button.disabled = true;
+            status.textContent = '';
+            try {
+                const prepared = await prepareMenuItemImage(file);
+                if (image.files[0] !== file) return;
+                const transfer = new DataTransfer();
+                transfer.items.add(prepared);
+                image.files = transfer.files;
+            } catch {
+                status.textContent = imageUploadError;
+                return;
+            } finally {
+                button.disabled = false;
+            }
+            createForm.requestSubmit(button);
+        });
+    }
+
     document.querySelectorAll('[data-menu-item-edit]').forEach(form => {
         const button = document.querySelector(`[data-menu-item-save][form="${form.id}"]`);
         const status = document.getElementById(form.id.replace('edit-item-', 'edit-item-status-'));
@@ -285,6 +344,14 @@
             const submittedImage = image.files[0];
             button.disabled = true;
             status.textContent = '';
+            try {
+                const prepared = await prepareMenuItemImage(submittedImage);
+                if (prepared !== submittedImage) data.set('image', prepared);
+            } catch {
+                status.textContent = imageUploadError;
+                button.disabled = false;
+                return;
+            }
             try {
                 const response = await fetch(form.action, {
                     method: 'POST',

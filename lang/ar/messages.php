@@ -3,6 +3,7 @@
 return [
     'item_saved' => 'تم الحفظ',
     'item_save_failed' => 'تعذّر حفظ الصنف. حاول مرة تانية.',
+    'item_image_prepare_failed' => 'تعذّر ضغط الصورة. جرّب صورة ثانية بصيغة JPG أو PNG أو WebP.',
 'dashboard' => 'لوحة التحكم',
 'owner_dashboard' => 'لوحة تحكم المالك',
 'welcome_back' => 'مرحبًا ',
