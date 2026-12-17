@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -20,11 +22,22 @@ class AuthController extends Controller
             'password' => ['required'],
         ]);
 
+        // Limit guessing per username and IP: 5 failed attempts, then a one-minute wait.
+        $throttleKey = 'admin-login:'.Str::lower((string) $request->input('username')).'|'.$request->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            return back()->withErrors([
+                'username' => __('messages.too_many_login_attempts', ['seconds' => RateLimiter::availableIn($throttleKey)]),
+            ]);
+        }
+
         if (Auth::guard('admin')->attempt($credentials)) {
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
 
             return redirect('/admin');
         }
+
+        RateLimiter::hit($throttleKey, 60);
 
         return back()->withErrors([
             'username' => 'Invalid credentials.',

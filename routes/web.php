@@ -102,10 +102,10 @@ Route::get('/', function () {
 
 })->name('home');
 Route::get('/signup', [BusinessAuthController::class, 'showSignup'])->name('signup');
-Route::post('/signup', [BusinessAuthController::class, 'signup']);
+Route::post('/signup', [BusinessAuthController::class, 'signup'])->middleware('throttle:10,1');
 
 Route::get('/login', [BusinessAuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [BusinessAuthController::class, 'login']);
+Route::post('/login', [BusinessAuthController::class, 'login'])->middleware('throttle:30,1');
 
 Route::get('/dashboard', [BusinessAuthController::class, 'dashboard'])
     ->middleware(['auth:business', 'business.subscription'])
@@ -182,7 +182,7 @@ Route::middleware(['auth:business', 'business.subscription'])->prefix('owner')->
 
 
 Route::get('/admin/login', [AdminAuthController::class, 'showLogin'])->name('admin.login');
-Route::post('/admin/login', [AdminAuthController::class, 'login']);
+Route::post('/admin/login', [AdminAuthController::class, 'login'])->middleware('throttle:20,1');
 
 Route::get('/pdf-preview/{id}', [PdfPreviewController::class, 'show'])->whereUuid('id');
 Route::get('/pdf-preview/{id}/view', [PdfPreviewController::class, 'show'])->whereUuid('id');
@@ -245,8 +245,8 @@ Route::middleware('auth:admin')->group(function () {
     Route::post('/admin/businesses/{business}/extend', [AdminBusinessController::class, 'extend'])->name('admin.businesses.extend');
 });
 
-Route::post('/b/{slug}/order', [PublicBusinessController::class, 'storeOrder']);
+Route::post('/b/{slug}/order', [PublicBusinessController::class, 'storeOrder'])->middleware('throttle:10,1');
 
 Route::get('/b/{slug}', [PublicBusinessController::class, 'show'])->name('business.public');
-Route::post('/b/{slug}/available-slots', [PublicBusinessController::class, 'availableSlots']);
-Route::post('/b/{slug}/book', [PublicBusinessController::class, 'storeBooking']);
+Route::post('/b/{slug}/available-slots', [PublicBusinessController::class, 'availableSlots'])->middleware('throttle:60,1');
+Route::post('/b/{slug}/book', [PublicBusinessController::class, 'storeBooking'])->middleware('throttle:10,1');

@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use App\Models\Order;
 use App\Models\OrderItem;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use App\Events\NewOrderCreated;
 use App\Events\NewBookingCreated;
 use App\Notifications\NewBookingNotification;
@@ -168,7 +169,7 @@ class PublicBusinessController extends Controller
 
     public function availableSlots(Request $request, string $slug)
 {
-    $business = Business::where('slug', $slug)->firstOrFail();
+    $business = Business::where('slug', $slug)->where('is_active', true)->firstOrFail();
 
     $request->validate([
         'service_id' => ['required', 'exists:services,id'],
@@ -189,17 +190,27 @@ class PublicBusinessController extends Controller
 
    public function storeBooking(Request $request, string $slug)
 {
-    $business = Business::where('slug', $slug)->firstOrFail();
+    $business = Business::where('slug', $slug)->where('is_active', true)->firstOrFail();
+    abort_unless($business->mode === 'booking', 404);
+
+    $settings = BusinessSetting::firstOrCreate(
+        ['business_id' => $business->id],
+        ['booking_enabled' => true, 'ordering_enabled' => false]
+    );
+    if (!$settings->booking_enabled || !app(\App\Services\PosOrderSync::class)->websiteActive($business)) {
+        return back()->withErrors(['start_time' => 'Online booking is currently unavailable.']);
+    }
 
     $request->validate([
-        'service_id' => ['required'],
-        'name' => ['required'],
-        'phone' => ['required'],
-        'booking_date' => ['required', 'date'],
-        'start_time' => ['required'],
+        'service_id' => ['required', 'integer'],
+        'name' => ['required', 'string', 'max:150'],
+        'phone' => ['required', 'string', 'max:50'],
+        'booking_date' => ['required', 'date_format:Y-m-d'],
+        'start_time' => ['required', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
     ]);
 
     $service = Service::where('business_id', $business->id)
+        ->where('is_active', true)
         ->findOrFail($request->service_id);
 
     $timezone = 'Asia/Beirut';
@@ -224,50 +235,62 @@ class PublicBusinessController extends Controller
     $groupId = $service->service_group_id;
     $capacity = max(1, (int) optional($service->serviceGroup)->capacity_per_slot);
 
-    $overlapCount = Booking::where('business_id', $business->id)
-        ->whereDate('booking_date', $request->booking_date)
-        ->whereIn('status', ['pending', 'confirmed'])
-        ->whereHas('service', function ($q) use ($groupId) {
-            $q->where('service_group_id', $groupId);
-        })
-        ->where(function ($query) use ($start, $end) {
-            $query->where('start_time', '<', $end->format('H:i:s'))
-                ->where('end_time', '>', $start->format('H:i:s'));
-        })
-        ->count();
+    // Lock the business row so two customers cannot take the last place in the same slot at once.
+    $booking = DB::transaction(function () use ($request, $business, $service, $groupId, $capacity, $start, $end) {
+        Business::whereKey($business->id)->lockForUpdate()->firstOrFail();
 
-    if ($overlapCount >= $capacity) {
+        $overlapCount = Booking::where('business_id', $business->id)
+            ->whereDate('booking_date', $request->booking_date)
+            ->whereIn('status', ['pending', 'confirmed'])
+            ->whereHas('service', function ($q) use ($groupId) {
+                $q->where('service_group_id', $groupId);
+            })
+            ->where(function ($query) use ($start, $end) {
+                $query->where('start_time', '<', $end->format('H:i:s'))
+                    ->where('end_time', '>', $start->format('H:i:s'));
+            })
+            ->count();
+
+        if ($overlapCount >= $capacity) {
+            return null;
+        }
+
+        $customer = Customer::firstOrCreate(
+            [
+                'business_id' => $business->id,
+                'phone' => $request->phone,
+            ],
+            [
+                'name' => $request->name,
+            ]
+        );
+
+        return Booking::create([
+            'business_id' => $business->id,
+            'customer_id' => $customer->id,
+            'customer_name' => $request->name,
+            'customer_phone' => $request->phone,
+            'service_id' => $service->id,
+            'booking_date' => $request->booking_date,
+            'start_time' => $start->format('H:i:s'),
+            'end_time' => $end->format('H:i:s'),
+            'status' => 'pending',
+        ]);
+    });
+
+    if (!$booking) {
         return back()->withErrors([
             'start_time' => 'This time slot is fully booked.',
         ]);
     }
 
-    $customer = Customer::firstOrCreate(
-        [
-            'business_id' => $business->id,
-            'phone' => $request->phone,
-        ],
-        [
-            'name' => $request->name,
-        ]
-    );
-
-    $booking = Booking::create([
-        'business_id' => $business->id,
-        'customer_id' => $customer->id,
-        'customer_name' => $request->name,
-        'customer_phone' => $request->phone,
-        'service_id' => $service->id,
-        'booking_date' => $request->booking_date,
-        'start_time' => $start->format('H:i:s'),
-        'end_time' => $end->format('H:i:s'),
-        'status' => 'pending',
-    ]);
-
-    event(new NewBookingCreated($booking));
-    $business->users->each(function ($user) use ($booking) {
-    $user->notify(new NewBookingNotification($booking));
-    });
+    // Notifications are best-effort after the booking has been saved.
+    try {
+        event(new NewBookingCreated($booking));
+        $business->users->each(fn ($user) => $user->notify(new NewBookingNotification($booking)));
+    } catch (\Throwable $error) {
+        report($error);
+    }
 
     return back()->with('success', 'Booking created successfully.');
 

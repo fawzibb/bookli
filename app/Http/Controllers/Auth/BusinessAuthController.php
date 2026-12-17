@@ -11,6 +11,7 @@ use App\Models\Subscription;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 
@@ -116,10 +117,21 @@ class BusinessAuthController extends Controller
             'password' => ['required'],
         ]);
 
+        // Limit guessing per phone number and IP: 5 failed attempts, then a one-minute wait.
+        $throttleKey = 'business-login:'.Str::lower((string) $request->input('phone')).'|'.$request->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            return back()->withInput($request->only('phone'))->withErrors([
+                'phone' => __('messages.too_many_login_attempts', ['seconds' => RateLimiter::availableIn($throttleKey)]),
+            ]);
+        }
+
         if (Auth::guard('business')->attempt($credentials, true)) {
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
             return redirect()->route('dashboard');
         }
+
+        RateLimiter::hit($throttleKey, 60);
 
         return back()->withErrors([
             'phone' => 'Invalid credentials',

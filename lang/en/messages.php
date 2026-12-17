@@ -357,4 +357,6 @@ return [
 'inside_order' => 'Inside / Pickup',
 'delivery_order' => 'Delivery',
 'delivery_address' => 'Delivery Address',
+'too_many_login_attempts' => 'Too many login attempts. Try again in :seconds seconds.',
+'too_many_requests' => 'Too many requests. Please wait a moment and try again.',
 ];

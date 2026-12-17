@@ -357,4 +357,6 @@ return [
 'inside_order' => 'داخل المحل / استلام',
 'delivery_order' => 'توصيل',
 'delivery_address' => 'عنوان التوصيل',
+'too_many_login_attempts' => 'محاولات دخول كتيرة. جرّب بعد :seconds ثانية.',
+'too_many_requests' => 'طلبات كتيرة. استنى شوي وجرّب مرة تانية.',
 ];
