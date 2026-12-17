@@ -117,11 +117,11 @@ class BusinessAuthController extends Controller
             'password' => ['required'],
         ]);
 
-        // Limit guessing per phone number and IP: 5 failed attempts, then a one-minute wait.
+        // Limit guessing per phone number and IP: 5 failed attempts, then a five-minute wait.
         $throttleKey = 'business-login:'.Str::lower((string) $request->input('phone')).'|'.$request->ip();
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             return back()->withInput($request->only('phone'))->withErrors([
-                'phone' => __('messages.too_many_login_attempts', ['seconds' => RateLimiter::availableIn($throttleKey)]),
+                'phone' => __('messages.too_many_login_attempts', ['minutes' => (int) ceil(RateLimiter::availableIn($throttleKey) / 60)]),
             ]);
         }
 
@@ -131,7 +131,7 @@ class BusinessAuthController extends Controller
             return redirect()->route('dashboard');
         }
 
-        RateLimiter::hit($throttleKey, 60);
+        RateLimiter::hit($throttleKey, 300);
 
         return back()->withErrors([
             'phone' => 'Invalid credentials',

@@ -22,11 +22,11 @@ class AuthController extends Controller
             'password' => ['required'],
         ]);
 
-        // Limit guessing per username and IP: 5 failed attempts, then a one-minute wait.
+        // Limit guessing per username and IP: 5 failed attempts, then a five-minute wait.
         $throttleKey = 'admin-login:'.Str::lower((string) $request->input('username')).'|'.$request->ip();
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             return back()->withErrors([
-                'username' => __('messages.too_many_login_attempts', ['seconds' => RateLimiter::availableIn($throttleKey)]),
+                'username' => __('messages.too_many_login_attempts', ['minutes' => (int) ceil(RateLimiter::availableIn($throttleKey) / 60)]),
             ]);
         }
 
@@ -37,7 +37,7 @@ class AuthController extends Controller
             return redirect('/admin');
         }
 
-        RateLimiter::hit($throttleKey, 60);
+        RateLimiter::hit($throttleKey, 300);
 
         return back()->withErrors([
             'username' => 'Invalid credentials.',
