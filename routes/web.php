@@ -88,6 +88,14 @@ Route::get('/language/{locale}', function ($locale) {
     return back();
 })->name('language.switch');
 
+// Stable link for the website's "Download Bookli POS" button: always the published installer.
+Route::get('/download/pos', function () {
+    $release = \App\Support\PosRelease::forDownload();
+    abort_unless($release, 404);
+
+    return redirect('/downloads/pos/'.$release['file']);
+})->name('pos.download');
+
 Route::get('/', function () {
 
     if (Auth::guard('admin')->check()) {

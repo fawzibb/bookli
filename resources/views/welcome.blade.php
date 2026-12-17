@@ -549,6 +549,120 @@ html[dir="rtl"] .mini-row{
     color:var(--primary);
     text-decoration:underline;
 }
+.pos{
+    margin-top:34px;
+    background:var(--dark);
+    color:#fff;
+    border-radius:28px;
+    padding:42px;
+    box-shadow:0 20px 50px rgba(15,23,42,.18);
+}
+
+.pos-head{
+    display:grid;
+    grid-template-columns:1.3fr 1fr;
+    gap:32px;
+    align-items:center;
+}
+
+.pos .badge{
+    background:rgba(255,255,255,.1);
+    color:#fff;
+    border-color:rgba(255,255,255,.18);
+}
+
+.pos h2{
+    font-size:38px;
+    line-height:1.15;
+    margin:14px 0 12px;
+}
+
+.pos-text{
+    color:#cbd5e1;
+    line-height:1.8;
+    margin:0;
+}
+
+.pos-download{
+    background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.12);
+    border-radius:22px;
+    padding:24px;
+}
+
+.pos-download .btn{
+    width:100%;
+    background:#fff;
+    color:var(--dark);
+    font-size:17px;
+    padding:16px 20px;
+}
+
+.pos-download .btn:hover{
+    transform:translateY(-1px);
+}
+
+.pos-download .btn.disabled{
+    opacity:.6;
+    cursor:default;
+}
+
+.pos-meta{
+    color:#e2e8f0;
+    font-weight:800;
+    font-size:14px;
+    margin:12px 0 0;
+    text-align:center;
+}
+
+.pos-note{
+    color:#94a3b8;
+    font-size:13px;
+    line-height:1.7;
+    margin:10px 0 0;
+}
+
+.pos-features{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:14px;
+    margin-top:30px;
+}
+
+.pos-feature{
+    background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.1);
+    border-radius:18px;
+    padding:18px;
+}
+
+.pos-feature h3{
+    margin:8px 0 6px;
+    font-size:17px;
+}
+
+.pos-feature p{
+    margin:0;
+    color:#cbd5e1;
+    font-size:14px;
+    line-height:1.7;
+}
+
+@media (max-width: 992px){
+    .pos-head,
+    .pos-features{
+        grid-template-columns:1fr;
+    }
+
+    .pos{
+        padding:28px 20px;
+    }
+
+    .pos h2{
+        font-size:30px;
+    }
+}
+
 </style>
 </head>
 
@@ -566,6 +680,10 @@ html[dir="rtl"] .mini-row{
                     <a href="{{ route('language.switch', 'en') }}" class="{{ app()->getLocale() === 'en' ? 'active' : '' }}">EN</a>
                     <a href="{{ route('language.switch', 'ar') }}" class="{{ app()->getLocale() === 'ar' ? 'active' : '' }}">AR</a>
                 </div>
+
+                <a href="#bookli-pos" class="btn btn-light">
+                    {{ __('messages.pos_nav') }}
+                </a>
 
                 <a href="{{ route('login') }}" class="btn btn-light">
                     {{ __('messages.login') }}
@@ -650,6 +768,67 @@ html[dir="rtl"] .mini-row{
                         <strong>QR</strong>
                         <span>{{ __('messages.ready') }}</span>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        @php
+            $posRelease = \App\Support\PosRelease::forDownload();
+        @endphp
+        <div class="pos" id="bookli-pos">
+            <div class="pos-head">
+                <div>
+                    <div class="badge">{{ __('messages.pos_badge') }}</div>
+                    <h2>{{ __('messages.pos_title') }}</h2>
+                    <p class="pos-text">{{ __('messages.pos_text') }}</p>
+                </div>
+
+                <div class="pos-download">
+                    @if($posRelease)
+                        <a href="{{ route('pos.download') }}" class="btn" download>
+                            ⬇ {{ __('messages.pos_download') }}
+                        </a>
+                        <p class="pos-meta">
+                            {{ __('messages.pos_download_meta', ['version' => $posRelease['version'], 'size' => max(1, (int) round($posRelease['size'] / 1048576))]) }}
+                        </p>
+                        <p class="pos-note">{{ __('messages.pos_smartscreen_note') }}</p>
+                    @else
+                        <span class="btn disabled">{{ __('messages.pos_coming_soon') }}</span>
+                    @endif
+                    <p class="pos-note">{{ __('messages.pos_activation_note') }}</p>
+                </div>
+            </div>
+
+            <div class="pos-features">
+                <div class="pos-feature">
+                    <div class="feature-icon">🧾</div>
+                    <h3>{{ __('messages.pos_feature_sales') }}</h3>
+                    <p>{{ __('messages.pos_feature_sales_text') }}</p>
+                </div>
+                <div class="pos-feature">
+                    <div class="feature-icon">📶</div>
+                    <h3>{{ __('messages.pos_feature_offline') }}</h3>
+                    <p>{{ __('messages.pos_feature_offline_text') }}</p>
+                </div>
+                <div class="pos-feature">
+                    <div class="feature-icon">🌐</div>
+                    <h3>{{ __('messages.pos_feature_online') }}</h3>
+                    <p>{{ __('messages.pos_feature_online_text') }}</p>
+                </div>
+                <div class="pos-feature">
+                    <div class="feature-icon">📦</div>
+                    <h3>{{ __('messages.pos_feature_stock') }}</h3>
+                    <p>{{ __('messages.pos_feature_stock_text') }}</p>
+                </div>
+                <div class="pos-feature">
+                    <div class="feature-icon">🖨️</div>
+                    <h3>{{ __('messages.pos_feature_kitchen') }}</h3>
+                    <p>{{ __('messages.pos_feature_kitchen_text') }}</p>
+                </div>
+                <div class="pos-feature">
+                    <div class="feature-icon">📊</div>
+                    <h3>{{ __('messages.pos_feature_reports') }}</h3>
+                    <p>{{ __('messages.pos_feature_reports_text') }}</p>
                 </div>
             </div>
         </div>
